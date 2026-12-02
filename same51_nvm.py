@@ -28,6 +28,7 @@ try:
     from pyocd.core import exceptions as pyocd_exceptions
     from pyocd.core.helpers import ConnectHelper
     from pyocd.core.session import Session
+    from pyocd.core.target import Target
     from pyocd.flash.eraser import FlashEraser
     from pyocd.flash.loader import MemoryLoader
     from pyocd.utility.cmdline import convert_frequency
@@ -106,6 +107,11 @@ NVMCTRL_STATUS_READY = 0x0001
 NVMCTRL_STATUS_BOOTPROT_POS = 8
 NVMCTRL_STATUS_BOOTPROT_MASK = 0xF << NVMCTRL_STATUS_BOOTPROT_POS
 NVMCTRL_RUNLOCK = 0x41004018
+
+DSU_STATUSA = 0x41002001
+DSU_STATUSA_CRSTEXT = 0x02                 # CPU reset extension; write 1 to release the CPU
+
+HALT_WAIT_S = 1.0                          # after a reset / halt request, wait this long to see HALTED
 
 DEFAULT_BOOTLOADER_FILE = "bootloader_backup.bin"
 
@@ -391,6 +397,55 @@ def check_effective_protection(session: Session, want_bootprot: int,
                           "Power-cycle the board and run the script again.")
 
 
+def _wait_halted(target, timeout_s: float = HALT_WAIT_S) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if target.get_state() == Target.State.HALTED:
+            return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.02)
+
+
+def ensure_halted(session: Session) -> None:
+    """Make sure the core is halted: pyOCD's flash algorithms only run on a halted core.
+
+    On a SAM D5x/E5x the DSU can hold the CPU in reset after a reset ("CPU reset extension",
+    DSU.STATUSA.CRSTEXT); it is released here if set. pyOCD's reset_and_halt() has been seen to
+    time out with "state is RESET" once, on a blank chip, and could not be reproduced - this
+    makes the scripts recover from it, or stop cleanly before anything is erased.
+    """
+    target = session.target
+    if _wait_halted(target, 0):
+        return
+    if target.read8(DSU_STATUSA) & DSU_STATUSA_CRSTEXT:
+        info("core held in reset by the DSU (CPU reset extension) - releasing it")
+        target.write8(DSU_STATUSA, DSU_STATUSA_CRSTEXT)
+    target.halt()
+    if not _wait_halted(target):
+        raise ScriptError(f"the core did not halt (state: {target.get_state().name}). Nothing was "
+                          "erased or programmed in this step. Unplug the board's USB-C cable to "
+                          "power-cycle it, plug it back in and run the script again.")
+
+
+def reset_and_halt(session: Session) -> None:
+    """Reset the target and leave the core halted, retrying the reset once if needed."""
+    target = session.target
+    for attempt in (1, 2):
+        target.reset_and_halt()
+        if _wait_halted(target):
+            return
+        info(f"core did not halt after reset (state: {target.get_state().name}) - "
+             + ("trying to halt it" if attempt == 1 else "last attempt"))
+        try:
+            ensure_halted(session)
+            return
+        except ScriptError:
+            if attempt == 2:
+                raise
+            info("resetting again")
+
+
 def clear_protection(session: Session) -> None:
     """Make sure BOOTPROT=0xF and all regions are unlocked, both in the user page and in effect."""
     page = read_user_page(session)
@@ -402,13 +457,14 @@ def clear_protection(session: Session) -> None:
              "(all other fuse bits preserved)")
         write_user_page(session, new)
     info("resetting target so NVMCTRL reloads the fuses")
-    session.target.reset_and_halt()
+    reset_and_halt(session)
     check_effective_protection(session, BOOTPROT_NONE, REGION_LOCKS_ALL_UNLOCKED)
 
 
 def erase_main_flash_and_verify(session: Session) -> None:
     info(f"erasing main flash 0x{FLASH_START:08X}-0x{FLASH_START + FLASH_SIZE - 1:08X} "
          "(user page / fuses are NOT touched)")
+    ensure_halted(session)
     FlashEraser(session, FlashEraser.Mode.SECTOR).erase([(FLASH_START, FLASH_START + FLASH_SIZE)])
     info("blank-checking all 1 MB (this takes a few seconds)...")
     chunk = 0x10000
@@ -422,6 +478,7 @@ def erase_main_flash_and_verify(session: Session) -> None:
 
 
 def program_and_verify(session: Session, addr: int, data: bytes) -> None:
+    ensure_halted(session)
     loader = MemoryLoader(session, chip_erase="sector", smart_flash=False, trust_crc=False)
     loader.add_data(addr, data)
     loader.commit()

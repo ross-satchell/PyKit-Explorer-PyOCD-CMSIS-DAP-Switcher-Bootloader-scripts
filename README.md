@@ -7,33 +7,36 @@ firmware** to save, erase and restore the 16 KB bootloader of an **ATSAME51J20A*
 | Script | What it does |
 |---|---|
 | `remove-bootloader_clear-bootprot_erase-chip.py` | Saves the bootloader (first 16 KB) and the fuses to files, sets BOOTPROT to 0 KB, unlocks all flash regions, erases all 1 MB of flash |
-| `erase-chip_program-bootloader_set-bootprot.py` | Erases all 1 MB of flash, programs a saved 16 KB bootloader at `0x00000000`, sets BOOTPROT to 16 KB, resets the chip and lets it run |
+| `erase-chip_program-bootloader_set-bootprot.py` | Erases all 1 MB of flash, programs a saved 16 KB bootloader at `0x00000000`, sets BOOTPROT to 16 KB, resets the chip and lets it run. With `--copy-uf2` it then also installs CircuitPython |
+| `copy-uf2_to_pykitboot.py` | Copies the CircuitPython UF2 in `firmware/` to the board's **PYKITBOOT** USB drive and checks CircuitPython starts with that exact build. Uses USB only, so it needs neither pyOCD nor the Snap |
 
-`same51_nvm.py` holds the code both scripts share. **Keep all three `.py` files in the same folder.**
+Scripts 1 and 2 **switch the Snap's firmware for you**:
+
+- **Before pyOCD connects:** the Snap goes to CMSIS-DAP v2 firmware.
+- **Afterwards:** it goes back to MPLAB firmware, even if the script fails or you answer "no" at the prompt.
+
+So the Snap is always left ready for MPLAB for VS Code and MPLAB X, which only work with the MPLAB firmware. See [The Snap's two firmwares](#the-snaps-two-firmwares).
+
+`same51_nvm.py` (pyOCD code shared by the first two scripts), `snap_firmware.py` (the Snap
+firmware switching) and `pykitboot_uf2.py` (the UF2 copy code) are helper modules.
+**Keep all the `.py` files and the `firmware/` folder together.**
 
 ---
 
 ## Requirements
 
-1. **Python 3.8 or newer**, with pyOCD (tested with pyOCD 0.44.1):
+1. **Python 3.10 or newer** (pycmsisdapswitcher needs 3.10), with pyOCD (tested with 0.44.1)
+   and pycmsisdapswitcher (tested with 2.0.2.19):
    ```bash
-   python -m pip install pyocd
+   python -m pip install pyocd pycmsisdapswitcher
    ```
 2. **The SAME51 device pack for pyOCD** (once per PC):
    ```bash
    pyocd pack install ATSAME51J20A
    ```
-3. **An MPLAB Snap with CMSIS-DAP v2 firmware.** Switch the Snap's firmware with
-   [pycmsisdapswitcher](https://pypi.org/project/pycmsisdapswitcher/):
-   ```bash
-   python -m pip install pycmsisdapswitcher
-   pycmsisdapswitcher --target snap
-   ```
-   `pyocd list` should then show `Snap CMSIS-DAP`.
-   pycmsisdapswitcher only finds the Snap while it is running MPLAB firmware. If it says
-   *"no target found"* because the Snap was switched to AVR mode by Microchip Studio, connect to
-   the Snap once in MPLAB X (this reinstalls the MPLAB firmware), or use
-   `pycmsisdapswitcher --action recover --target snap --showhowto`.
+3. **An MPLAB Snap** on either its MPLAB or its CMSIS-DAP v2 firmware. No manual switching is needed.
+   - **Internet, first switch only:** each firmware is downloaded from Microchip's pack server the first time it's needed and cached in `~/cmsis_switcher_cache`. After that the scripts work offline.
+   - **AVR mode:** if the Snap was switched to AVR mode by Microchip Studio, the scripts report *"no MPLAB Snap found on USB"*. Connect to the Snap once in MPLAB X (this reinstalls the MPLAB firmware), or use `pycmsisdapswitcher --action recover --target snap --showhowto`.
 4. **Wiring**: Snap SWD pins to the target's SWD header (SWDIO = PA31, SWCLK = PA30, plus RESET,
    GND and VTG), and **the target board powered**. The Snap does not power the target.
    Close any terminal using the Snap's virtual COM port, because that port shares a pin with SWDIO.
@@ -99,7 +102,61 @@ If your bootloader `.bin` is smaller than 16 KB, pad it with `0xFF` to exactly 1
 python -c "import sys; d=open(sys.argv[1],'rb').read(); assert len(d)<=16384; open(sys.argv[2],'wb').write(d+b'\xff'*(16384-len(d)))" my_bootloader.bin bootloader_padded.bin
 ```
 
-## Options common to both scripts
+| `--copy-uf2` | After the bootloader is restored, run the UF2 copy below: wait up to 30 s for PYKITBOOT, copy `firmware/firmware.uf2` and check CircuitPython starts. The UF2 is checked before anything on the chip is changed, and the confirmation question covers the copy as well |
+
+## Tool 3: copy the CircuitPython UF2 to PYKITBOOT
+
+```bash
+python copy-uf2_to_pykitboot.py [--drive PATH] [--timeout SECONDS] [-y]
+```
+
+Needs only Python 3.8+ (standard library) and the board's USB port. It works on Windows,
+macOS and Linux. On Linux the drive must be mounted, which desktop automounters do for you.
+
+What it does, in order (it stops at the first failure):
+
+1. Checks `firmware/firmware.uf2`:
+   * every 512-byte block has valid UF2 magic numbers
+   * the blocks are numbered 0..N-1 with no gaps
+   * every block carries 256 bytes at a 256-byte-aligned address
+   * every block writes inside `0x00004000`-`0x000FFFFF` (never into the 16 KB bootloader)
+
+   It also reads the CircuitPython version line from the firmware image inside the file.
+2. Finds the board's drive: a volume labelled **PYKITBOOT** whose `INFO_UF2.TXT` contains
+   `Board-ID: SAME51J20A-PyKitExplorer-v0`. UF2 drives belonging to other boards are ignored.
+   If there's no matching drive the tool **fails immediately**. If there are several, choose one
+   with `--drive`.
+3. Asks for confirmation (skip the question with `--yes`), then copies the file to the drive.
+4. Waits for PYKITBOOT to disappear (the bootloader writes the flash, then resets), then for a
+   new **CIRCUITPY** drive to appear. It then checks that the first line of `boot_out.txt` is
+   exactly the UF2's version line.
+
+| Option | Meaning |
+|---|---|
+| `--drive PATH` | PYKITBOOT drive to use: `F:` on Windows, `/Volumes/PYKITBOOT` on macOS, `/media/<user>/PYKITBOOT` on Linux. Only needed when more than one is connected |
+| `--timeout SECONDS` | How long to wait for PYKITBOOT to disappear, and then for CIRCUITPY to appear (each; default 30) |
+| `-y`, `--yes` | Don't ask for confirmation |
+
+To start the bootloader by hand, double-tap the board's RESET button. The bootloader also
+starts by itself when there's no application in flash, for example right after script 2.
+
+### The UF2 in `firmware/`
+
+`firmware/firmware.uf2` is a copy of `C:\CircuitPython_Bootloader_Builds\10-27-25\firmware.uf2`,
+which is byte-identical to Adafruit's
+`adafruit-circuitpython-microchip_curiosity_circuitpython-en_US-20251027-main-PR10287-706c4b2.uf2`:
+
+| | |
+|---|---|
+| Version line | `Adafruit CircuitPython 10.1.0-alpha.0-2-g706c4b2abf on 2025-10-27; Microchip Curiosity CircuitPython with same51j20` |
+| Board build | `microchip_curiosity_circuitpython` |
+| Size / range | 1,067,520 bytes, 2085 blocks, `0x00004000`-`0x000864FF` |
+| SHA-256 | `4dc55ccc47731bc52410c3b399caabb6ea68ba2288c6b6d5e7636ee18ffbc956` |
+
+To use a different build, replace `firmware/firmware.uf2` with it (keeping that name) and update
+this table. The tool reads the expected version from the file, so no code changes are needed.
+
+## Options common to scripts 1 and 2
 
 | Option | Meaning |
 |---|---|
@@ -107,24 +164,51 @@ python -c "import sys; d=open(sys.argv[1],'rb').read(); assert len(d)<=16384; op
 | `-f`, `--frequency FREQ` | SWD clock, e.g. `500k`, `1M` (default), `4M` |
 | `-y`, `--yes` | Don't ask for confirmation (for automation) |
 | `-v`, `--verbose` | Show pyOCD log messages and full tracebacks (`-vv` for debug) |
+| `--no-snap-switch` | Don't touch the Snap's firmware. It must already run CMSIS-DAP v2 firmware and is left that way. Use this if you program with pyOCD rather than MPLAB tools |
 
 Exit code: `0` = success, `1` = error or aborted, `2` = bad command-line arguments, `130` = Ctrl-C.
 
 ## Typical use
 
 ```bash
-# Save the bootloader and fuses, then wipe the chip
+# Save the bootloader and fuses, then wipe the chip (Snap ends on MPLAB firmware)
 python remove-bootloader_clear-bootprot_erase-chip.py
 
-# ... develop / flash other code without the bootloader in the way ...
+# ... build, program and debug your C/C++ code from MPLAB for VS Code or MPLAB X ...
 
 # Put the bootloader back and protect it
 python erase-chip_program-bootloader_set-bootprot.py
+
+# Install CircuitPython through the bootloader's PYKITBOOT drive
+python copy-uf2_to_pykitboot.py
+
+# ...or do the last two steps in one go
+python erase-chip_program-bootloader_set-bootprot.py --copy-uf2
 ```
 
 ---
 
 ## Notes
+
+### The Snap's two firmwares
+The Snap runs one of two application firmwares, and the tools can't share them:
+
+| Firmware | Used by | `pyocd list` |
+| --- | --- | --- |
+| MPLAB (Microchip protocol) | MPLAB for VS Code, MPLAB X, MPLAB IPE | not listed |
+| CMSIS-DAP v2 | pyOCD, and so scripts 1 and 2 | `Snap CMSIS-DAP` |
+
+`snap_firmware.py` reads the Snap's USB product ID to find which firmware it's running. It only
+calls pycmsisdapswitcher when a switch is actually needed, so a Snap already in the right mode is
+never reflashed. Each switch takes about 20-25 s, so scripts 1 and 2 take up to about 50 s longer
+than the chip work alone. Don't unplug the Snap during a switch.
+
+Ctrl-C is the one case where the Snap is **not** switched back: a second Ctrl-C during the
+switch could leave it half-programmed. The script prints the command to run instead:
+`pycmsisdapswitcher --fwtype mplab`.
+
+With `--copy-uf2` the Snap is switched back only after CircuitPython has been copied and
+confirmed running, so it isn't reflashed while the board's bootloader is waiting for the file.
 
 ### BOOTPROT and the User Page
 The SAME51 "fuses" are the first words of the 512-byte NVM User Page at `0x00804000`
@@ -173,7 +257,9 @@ install.
 ### Restoring the original fuses by hand
 `bootloader_backup.userpage.bin` holds the User Page as it was before script 1 changed it.
 Don't use `pyocd flash` to write it back: that uses the `USER_ROW.FLM` algorithm described
-above, which can't set bits back to 1. Use the scripts' own routine instead:
+above, which can't set bits back to 1. Use the scripts' own routine instead. It talks to pyOCD
+directly, so first put the Snap on CMSIS-DAP firmware (`pycmsisdapswitcher --target snap`), and
+afterwards back on MPLAB firmware (`pycmsisdapswitcher --fwtype mplab`):
 ```bash
 python -c "import argparse,same51_nvm as n; n.configure_logging(0); s=n.open_session(argparse.Namespace(probe=None,frequency='1M')); s.open(); n.write_user_page(s, open('bootloader_backup.userpage.bin','rb').read()); s.target.reset(); s.close()"
 ```
@@ -185,10 +271,19 @@ Run it from this folder. Never write a User Page image that wasn't read from thi
 
 | Message | Cause / fix |
 |---|---|
-| `no debug probe found` | The Snap isn't connected, or doesn't have CMSIS-DAP firmware (check with `pyocd list`) |
+| `no MPLAB Snap found on USB` | The Snap isn't connected, or it's in AVR mode (see Requirements) |
+| `N MPLAB Snaps are connected` | Unplug all Snaps but one |
+| `the Snap is in its bootloader (recovery) mode` | Run `pycmsisdapswitcher --action recover --target snap` |
+| `switching the Snap to ... firmware failed` | Usually no internet on the first switch (firmware not cached yet), or a USB glitch. Replug the Snap and run again |
+| `the target operations above succeeded, but ...` | The chip work is done; only the switch back failed. Run `pycmsisdapswitcher --fwtype mplab` |
+| `no debug probe found` | With `--no-snap-switch`: the Snap doesn't have CMSIS-DAP firmware (check with `pyocd list`) |
 | `more than one debug probe is connected` | Add `--probe <UID>` |
 | `SWD/JTAG communication failure (No ACK)` | Target not powered, SWD cable not connected or wired wrongly, or a terminal is open on the Snap's COM port. Try `-f 500k` |
 | `ERROR (unexpected) ... USB / debug-probe communication failure` | Unplug and replug the Snap's USB cable, then run the script again |
 | `NVMCTRL reports BOOTPROT=... has not taken effect` | Power-cycle the target board and run the script again |
 | `blank check FAILED` / `verify FAILED` | Run again. If it keeps failing, use a lower `-f` and check the wiring |
 | Lines like `Error probing AP#2 ... FAULT ACK` (only with `-v`) | Harmless: pyOCD checks for debug ports the SAME51 doesn't have |
+| `no PYKITBOOT drive with Board-ID ... found` | Connect the board's own USB port (not the Snap's) and double-tap RESET. A drive with the wrong Board-ID belongs to another board and is listed as `ignoring ...` |
+| `timed out ... waiting for PYKITBOOT to disappear` | The bootloader didn't accept the file. Check the board, then run the tool again |
+| `timed out ... waiting for a new CIRCUITPY drive` | CircuitPython didn't start or mount. Try a longer `--timeout` |
+| `boot_out.txt version does not match the UF2` | The board is running a different CircuitPython build than `firmware/firmware.uf2` |
