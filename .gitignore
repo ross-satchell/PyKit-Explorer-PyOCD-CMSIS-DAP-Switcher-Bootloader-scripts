@@ -1,0 +1,6 @@
+# Python
+__pycache__/
+*.pyc
+
+# Bootloader / fuse backups read from a device - keep them out of version control
+*.bin
