@@ -21,9 +21,13 @@ import argparse
 import struct
 from pathlib import Path
 
-import same51_nvm as nvm
-import snap_firmware as snap
-from same51_nvm import ScriptError, info, step
+import env_check
+
+env_check.ensure_ready()  # re-run with .venv's Python and check package versions first
+
+import same51_nvm as nvm  # noqa: E402  (needs pyOCD, so only after the check above)
+import snap_firmware as snap  # noqa: E402
+from same51_nvm import ScriptError, info, step  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -46,6 +50,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     nvm.configure_logging(args.verbose)
+    nvm.require_packet_workaround(args)
 
     bl_path = Path(args.output)
     up_path = nvm.userpage_path_for(bl_path)
@@ -66,6 +71,7 @@ def main() -> None:
         step("Connecting")
         session = nvm.open_session(args)
         with session:
+            nvm.require_packet_workaround_applied(args)
             step(f"Reading bootloader (0x{nvm.BOOTLOADER_ADDR:08X}, {nvm.BOOTLOADER_SIZE // 1024} KB) twice")
             first = nvm.read_memory(session, nvm.BOOTLOADER_ADDR, nvm.BOOTLOADER_SIZE)
             second = nvm.read_memory(session, nvm.BOOTLOADER_ADDR, nvm.BOOTLOADER_SIZE)

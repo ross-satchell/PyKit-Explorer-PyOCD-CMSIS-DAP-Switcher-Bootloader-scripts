@@ -24,10 +24,14 @@ import argparse
 import struct
 from pathlib import Path
 
-import pykitboot_uf2 as uf2tool
-import same51_nvm as nvm
-import snap_firmware as snap
-from same51_nvm import ScriptError, info, step
+import env_check
+
+env_check.ensure_ready()  # re-run with .venv's Python and check package versions first
+
+import pykitboot_uf2 as uf2tool  # noqa: E402  (imports below need pyOCD: only after the check)
+import same51_nvm as nvm  # noqa: E402
+import snap_firmware as snap  # noqa: E402
+from same51_nvm import ScriptError, info, step  # noqa: E402
 
 COPY_UF2_WAIT_S = 30.0          # --copy-uf2: how long to wait for PYKITBOOT after the reset
 
@@ -52,6 +56,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     nvm.configure_logging(args.verbose)
+    nvm.require_packet_workaround(args)
 
     step("Checking bootloader file")
     bl_path = Path(args.input)
@@ -84,6 +89,7 @@ def main() -> None:
         step("Connecting")
         session = nvm.open_session(args)
         with session:
+            nvm.require_packet_workaround_applied(args)
             step("Reading fuses (NVM User Page)")
             nvm.describe_user_page(nvm.read_user_page(session))
 

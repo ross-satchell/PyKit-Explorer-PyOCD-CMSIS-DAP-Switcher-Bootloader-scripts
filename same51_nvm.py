@@ -33,7 +33,8 @@ try:
     from pyocd.flash.loader import MemoryLoader
     from pyocd.utility.cmdline import convert_frequency
 except ImportError:  # pragma: no cover - depends on the user's environment
-    sys.exit("error: pyOCD is not installed. Install it with:  python -m pip install pyocd")
+    sys.exit("error: pyOCD is not installed. Run .\\install_pykit_tools.bat (Windows) or "
+             "./install_pykit_tools.sh (macOS/Linux) from the project folder.")
 
 
 # --------------------------------------------------------------------------------------------
@@ -45,27 +46,85 @@ except ImportError:  # pragma: no cover - depends on the user's environment
 # of range") and the probe can stop responding until it is unplugged. Telling pyOCD the packet
 # size is 4 bytes smaller (508) keeps every response below a full USB packet; reads of 1016 B,
 # 16 KB and 1 MB then all succeed. Applies only to this process, not to the pyOCD install.
-def _install_packet_size_workaround() -> None:
+#
+# The patch depends on pyOCD internals. If a pyOCD version changes them, the patch cannot be
+# installed: PACKET_WORKAROUND_ERROR then says why, and require_packet_workaround() stops the
+# script before the Snap or the target is touched (unless --allow-unpatched-pyocd is given).
+PACKET_WORKAROUND_ERROR: Optional[str] = None
+_packet_size_hook_called = False
+
+
+def _install_packet_size_workaround() -> Optional[str]:
+    """Install the patch. Returns None on success, or the reason it could not be installed."""
+    global _packet_size_hook_called
     try:
+        import inspect
         from pyocd.probe.pydapaccess.dap_access_cmsis_dap import DAPAccessCMSISDAP
-    except ImportError:
-        return
-    if getattr(DAPAccessCMSISDAP.identify, "_same51_patched", False):
-        return
-    original = DAPAccessCMSISDAP.identify
+    except ImportError as e:
+        return f"pyOCD's CMSIS-DAP module could not be imported ({e})"
+    # Look in the class itself: its base class DAPAccessIntf has an identify() stub that does nothing.
+    original = DAPAccessCMSISDAP.__dict__.get("identify")
+    if not callable(original):
+        return "pyOCD's DAPAccessCMSISDAP class has no identify() method any more"
+    max_packet_size = getattr(getattr(DAPAccessCMSISDAP, "ID", None), "MAX_PACKET_SIZE", None)
+    if max_packet_size is None:
+        return "pyOCD no longer defines DAPAccessCMSISDAP.ID.MAX_PACKET_SIZE"
+    try:
+        source = inspect.getsource(DAPAccessCMSISDAP)
+    except (OSError, TypeError) as e:
+        return f"pyOCD's source could not be inspected to confirm the patch point ({e})"
+    if "self.identify(self.ID.MAX_PACKET_SIZE)" not in source:
+        return "pyOCD no longer reads the probe's packet size through identify(MAX_PACKET_SIZE)"
+    if getattr(original, "_same51_patched", False):
+        return None
 
     def identify(self, item):
+        global _packet_size_hook_called
         value = original(self, item)
-        if (item == DAPAccessCMSISDAP.ID.MAX_PACKET_SIZE and isinstance(value, int)
-                and value >= 128 and value % 64 == 0):
-            return value - 4
+        if item == max_packet_size:
+            _packet_size_hook_called = True
+            if isinstance(value, int) and value >= 128 and value % 64 == 0:
+                return value - 4
         return value
 
     identify._same51_patched = True
     DAPAccessCMSISDAP.identify = identify
+    return None
 
 
-_install_packet_size_workaround()
+PACKET_WORKAROUND_ERROR = _install_packet_size_workaround()
+
+
+def _unpatched_message(reason: str) -> str:
+    return (f"the MPLAB Snap packet-size workaround could not be installed: {reason}.\n"
+            "    Without it the Snap fails on reads of about 1 KB or more (pyOCD gets an empty "
+            "response and the Snap\n    stops responding until it is unplugged). This usually "
+            "means an untested pyOCD version is installed\n    - run .\\install_pykit_tools.bat (Windows) "
+            "or ./install_pykit_tools.sh (macOS/Linux) to install the tested version.\n"
+            "    Experts can continue anyway with --allow-unpatched-pyocd.")
+
+
+def require_packet_workaround(args: argparse.Namespace) -> None:
+    """Stop (or warn with --allow-unpatched-pyocd) if the workaround is not installed.
+
+    Call before the Snap or the target is touched."""
+    if PACKET_WORKAROUND_ERROR is None:
+        return
+    if not args.allow_unpatched_pyocd:
+        raise ScriptError(_unpatched_message(PACKET_WORKAROUND_ERROR))
+    info("WARNING: " + _unpatched_message(PACKET_WORKAROUND_ERROR).splitlines()[0])
+    info("WARNING: continuing anyway (--allow-unpatched-pyocd) - the Snap may hang on large reads.")
+
+
+def require_packet_workaround_applied(args: argparse.Namespace) -> None:
+    """After a session has connected: check pyOCD really asked for the packet size through the
+    patched method. Call before reading or writing the target."""
+    if PACKET_WORKAROUND_ERROR is not None or _packet_size_hook_called:
+        return
+    reason = "pyOCD connected without reading the packet size through the patched method"
+    if not args.allow_unpatched_pyocd:
+        raise ScriptError(_unpatched_message(reason))
+    info("WARNING: " + reason + "; continuing anyway (--allow-unpatched-pyocd).")
 
 # --------------------------------------------------------------------------------------------
 # Device constants (ATSAME51J20A)
@@ -208,6 +267,9 @@ def add_common_arguments(parser: argparse.ArgumentParser) -> None:
                         help="do not ask for confirmation before erasing / writing")
     parser.add_argument("--verbose", "-v", action="count", default=0,
                         help="show pyOCD log messages (-v = info, -vv = debug)")
+    parser.add_argument("--allow-unpatched-pyocd", action="store_true",
+                        help="continue even if the MPLAB Snap packet-size workaround cannot be "
+                             "installed in this pyOCD version (the Snap may hang on large reads)")
 
 
 def configure_logging(verbosity: int) -> None:
@@ -236,7 +298,7 @@ def open_session(args: argparse.Namespace) -> Session:
         if args.probe:
             raise ScriptError(f"no connected debug probe matches --probe '{args.probe}'.")
         raise ScriptError("no debug probe found. Check the USB cable and that the probe has "
-                          "CMSIS-DAP firmware (run 'pyocd list').")
+                          f"CMSIS-DAP firmware (run '\"{sys.executable}\" -m pyocd list').")
     if len(probes) > 1:
         listing = "\n".join(f"      {p.unique_id.strip()}  {p.description}" for p in probes)
         raise ScriptError("more than one debug probe is connected; choose one with --probe UID:\n"

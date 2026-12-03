@@ -2,6 +2,9 @@
 __pycache__/
 *.pyc
 
+# Virtual environment created by install_tools.bat / install_tools.sh
+.venv/
+
 # Bootloader / fuse backups read from a device - keep them out of version control
 *.bin
 

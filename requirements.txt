@@ -1,0 +1,8 @@
+# Packages for the pyOCD scripts. install_pykit_tools installs them into .venv with:
+#   python -m pip install --upgrade -r requirements.txt
+#
+# Upper limits are the versions tested on hardware. same51_nvm.py patches pyOCD internals
+# (Snap packet-size workaround) and snap_firmware.py uses pycmsisdapswitcher internals, so test
+# on hardware before raising a limit. The scripts check these ranges at start-up.
+pyocd>=0.44.1,<0.45
+pycmsisdapswitcher>=2.0.2.19,<2.1

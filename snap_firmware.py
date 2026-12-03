@@ -32,7 +32,11 @@ _LABEL = {MPLAB: "MPLAB", CMSIS: "CMSIS-DAP v2", "bootloader": "bootloader (reco
 SWITCH_SETTLE_TIMEOUT_S = 30.0  # wait for the Snap to re-enumerate with the new firmware
 PYOCD_PROBE_TIMEOUT_S = 15.0    # then, for CMSIS-DAP, wait for pyOCD to list it
 
-MANUAL_FIX = "pycmsisdapswitcher --fwtype mplab"
+# Run pycmsisdapswitcher as "python -m ..." with the Python the scripts run on (.venv's), not a
+# bare "pycmsisdapswitcher": its Scripts/bin folder is often not on PATH, and another Python on
+# the PC may have an old pycmsisdapswitcher installed.
+SWITCHER_CMD = f'"{sys.executable}" -m pycmsisdapswitcher'
+MANUAL_FIX = f"{SWITCHER_CMD} --fwtype mplab"
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -49,11 +53,13 @@ def _imports():
         import usb.core
         import usb.util
         from pycmsisdapswitcher import errors, switcher_main, targets_info
-    except ImportError:
-        raise ScriptError("pycmsisdapswitcher is not installed. Install it with:  "
-                          "python -m pip install pycmsisdapswitcher\n"
-                          "    (or run with --no-snap-switch if the Snap already has CMSIS-DAP "
-                          "firmware)") from None
+    except ImportError as e:
+        # env_check has already confirmed the version, so this is a broken installation.
+        raise ScriptError(f"pycmsisdapswitcher could not be imported ({e}). Re-run "
+                          + (".\\install_pykit_tools.bat --clean" if sys.platform == "win32"
+                             else "./install_pykit_tools.sh --clean")
+                          + "\n    (or run with --no-snap-switch if the Snap already has "
+                          "CMSIS-DAP firmware)") from None
     return libusb_package, usb, errors, switcher_main, targets_info
 
 
@@ -92,7 +98,7 @@ def _current_mode() -> str:
         raise ScriptError(f"{len(modes)} MPLAB Snaps are connected; unplug all but one.")
     if modes[0] == "bootloader":
         raise ScriptError("the Snap is in its bootloader (recovery) mode. Recover it with:  "
-                          "pycmsisdapswitcher --action recover --target snap")
+                          f"{SWITCHER_CMD} --action recover --target snap")
     return modes[0]
 
 

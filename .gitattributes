@@ -1,0 +1,4 @@
+# Windows batch files need CRLF line endings (cmd can mis-jump to labels otherwise);
+# shell scripts need LF to run on macOS/Linux.
+*.bat text eol=crlf
+*.sh  text eol=lf

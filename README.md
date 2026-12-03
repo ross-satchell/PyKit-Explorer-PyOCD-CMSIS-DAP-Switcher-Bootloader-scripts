@@ -18,26 +18,80 @@ Scripts 1 and 2 **switch the Snap's firmware for you**:
 So the Snap is always left ready for MPLAB for VS Code and MPLAB X, which only work with the MPLAB firmware. See [The Snap's two firmwares](#the-snaps-two-firmwares).
 
 `same51_nvm.py` (pyOCD code shared by the first two scripts), `snap_firmware.py` (the Snap
-firmware switching) and `pykitboot_uf2.py` (the UF2 copy code) are helper modules.
-**Keep all the `.py` files and the `firmware/` folder together.**
+firmware switching), `pykitboot_uf2.py` (the UF2 copy code) and `env_check.py` (start-up
+checks) are helper modules. **Keep all the files and the `firmware/` folder together.**
 
 ---
 
-## Requirements
+## Installation (once per PC, and again after updating the project)
 
-1. **Python 3.10 or newer** (pycmsisdapswitcher needs 3.10), with pyOCD (tested with 0.44.1)
-   and pycmsisdapswitcher (tested with 2.0.2.19):
+From this folder, run:
+
+| OS | Command |
+|---|---|
+| Windows | `.\install_pykit_tools.bat` |
+| macOS / Linux | `./install_pykit_tools.sh` |
+
+Type the `.\` (or `./`) as shown. It makes the shell run the file in **this** folder. Without it,
+PowerShell never runs scripts from the current folder and Command Prompt may search PATH
+instead, so a script with a similar name elsewhere on the PC could run. (Node.js, for example,
+installs its own `install_tools.bat`, which installs Chocolatey and Visual Studio.)
+
+What it does:
+
+1. **Python:** finds Python 3.12, or else the newest Python 3.10 or newer (pycmsisdapswitcher
+   needs 3.10). If there is none, it **asks**, then installs Python 3.12:
+   * **Windows:** with winget, for the current user only (no admin rights needed).
+   * **macOS:** with Homebrew.
+   * **Linux:** with apt, dnf, pacman or zypper (asks for the sudo password).
+2. **Virtual environment:** creates `.venv` in this folder, or reuses it if it already exists.
+   Packages installed there are separate from any other Python packages on the PC, so an old
+   pyOCD or pycmsisdapswitcher installed elsewhere can't interfere.
+3. **Packages:** installs the tested versions from `requirements.txt` into `.venv`. Older
+   versions are always replaced:
    ```bash
-   python -m pip install pyocd pycmsisdapswitcher
+   python -m pip install --upgrade -r requirements.txt
    ```
-2. **The SAME51 device pack for pyOCD** (once per PC):
-   ```bash
-   pyocd pack install ATSAME51J20A
-   ```
-3. **An MPLAB Snap** on either its MPLAB or its CMSIS-DAP v2 firmware. No manual switching is needed.
+4. **Device pack:** installs the SAME51 pack for pyOCD (`pyocd pack install ATSAME51J20A`),
+   unless it's already installed.
+5. **Linux only:** asks, then installs udev rules (`/etc/udev/rules.d/99-mplab-snap.rules`) so the
+   Snap can be used without root.
+6. **Check:** confirms the package versions and the [Snap packet-size workaround](#mplab-snap-packet-size-workaround).
+
+| Option | Meaning |
+|---|---|
+| `--yes` | Don't ask before system changes (installing Python, udev rules) |
+| `--clean` | Delete `.venv` and create it again. Use this if the check keeps failing |
+
+The installer needs internet access, and running it again is safe.
+
+**The scripts use `.venv` automatically.** Keep starting them with `python <script>.py`. Scripts 1
+and 2 restart themselves with `.venv`'s Python. If `.venv` doesn't exist yet, they stop and tell
+you to run the installer. At start-up they also check the Python, pyOCD and pycmsisdapswitcher
+versions against `requirements.txt`, and name any mismatch, e.g. *"pycmsisdapswitcher 1.0.2.14
+is installed; these scripts need >=2.0.2.19,<2.1"*. `copy-uf2_to_pykitboot.py` needs no packages
+and runs with any Python 3.8 or newer.
+
+**In this README, `python -m pycmsisdapswitcher …` means `.venv`'s Python:**
+`.venv\Scripts\python -m pycmsisdapswitcher …` on Windows, `.venv/bin/python -m pycmsisdapswitcher …`
+on macOS/Linux. This works even when pip's `Scripts` folder isn't on PATH, and it can't pick up
+an old copy of pycmsisdapswitcher installed elsewhere on the PC.
+
+**Harmless pip messages.** If you install packages by hand outside `.venv`, pip may print
+messages like these. You can ignore them:
+* *"Defaulting to user installation because normal site-packages is not writeable"*: pip
+  installed into your user folder (e.g. `AppData\Roaming\Python\Python310\site-packages`),
+  which Python searches automatically.
+* *"WARNING: The script … is installed in '…\Scripts' which is not on PATH"*: only means
+  commands like `pyocd` or `pycmsisdapswitcher` can't be typed on their own. The scripts don't
+  need them, and the `python -m …` form always works.
+
+### Other requirements
+
+1. **An MPLAB Snap** on either its MPLAB or its CMSIS-DAP v2 firmware. No manual switching is needed.
    - **Internet, first switch only:** each firmware is downloaded from Microchip's pack server the first time it's needed and cached in `~/cmsis_switcher_cache`. After that the scripts work offline.
-   - **AVR mode:** if the Snap was switched to AVR mode by Microchip Studio, the scripts report *"no MPLAB Snap found on USB"*. Connect to the Snap once in MPLAB X (this reinstalls the MPLAB firmware), or use `pycmsisdapswitcher --action recover --target snap --showhowto`.
-4. **Wiring**: Snap SWD pins to the target's SWD header (SWDIO = PA31, SWCLK = PA30, plus RESET,
+   - **AVR mode:** if the Snap was switched to AVR mode by Microchip Studio, the scripts report *"no MPLAB Snap found on USB"*. Connect to the Snap once in MPLAB X (this reinstalls the MPLAB firmware), or use `python -m pycmsisdapswitcher --action recover --target snap --showhowto`.
+2. **Wiring**: Snap SWD pins to the target's SWD header (SWDIO = PA31, SWCLK = PA30, plus RESET,
    GND and VTG), and **the target board powered**. The Snap does not power the target.
    Close any terminal using the Snap's virtual COM port, because that port shares a pin with SWDIO.
 
@@ -96,13 +150,12 @@ What it does, in order (it stops at the first failure):
 | Option | Meaning |
 |---|---|
 | `-i`, `--input PATH` | Bootloader file to program (default `bootloader_backup.bin` in the current folder) |
+| `--copy-uf2` | After the bootloader is restored, run the UF2 copy below: wait up to 30 s for PYKITBOOT, copy `firmware/firmware.uf2` and check CircuitPython starts. The UF2 is checked before anything on the chip is changed, and the confirmation question covers the copy as well |
 
 If your bootloader `.bin` is smaller than 16 KB, pad it with `0xFF` to exactly 16384 bytes first:
 ```bash
 python -c "import sys; d=open(sys.argv[1],'rb').read(); assert len(d)<=16384; open(sys.argv[2],'wb').write(d+b'\xff'*(16384-len(d)))" my_bootloader.bin bootloader_padded.bin
 ```
-
-| `--copy-uf2` | After the bootloader is restored, run the UF2 copy below: wait up to 30 s for PYKITBOOT, copy `firmware/firmware.uf2` and check CircuitPython starts. The UF2 is checked before anything on the chip is changed, and the confirmation question covers the copy as well |
 
 ## Tool 3: copy the CircuitPython UF2 to PYKITBOOT
 
@@ -160,11 +213,12 @@ this table. The tool reads the expected version from the file, so no code change
 
 | Option | Meaning |
 |---|---|
-| `--probe UID` | Debug probe to use (unique ID or part of it, from `pyocd list`, e.g. `BUR212681170`). Only needed when more than one probe is connected |
+| `--probe UID` | Debug probe to use (unique ID or part of it, from `python -m pyocd list` run with `.venv`'s Python, e.g. `BUR212681170`). Only needed when more than one probe is connected |
 | `-f`, `--frequency FREQ` | SWD clock, e.g. `500k`, `1M` (default), `4M` |
 | `-y`, `--yes` | Don't ask for confirmation (for automation) |
 | `-v`, `--verbose` | Show pyOCD log messages and full tracebacks (`-vv` for debug) |
 | `--no-snap-switch` | Don't touch the Snap's firmware. It must already run CMSIS-DAP v2 firmware and is left that way. Use this if you program with pyOCD rather than MPLAB tools |
+| `--allow-unpatched-pyocd` | Continue even if the [Snap packet-size workaround](#mplab-snap-packet-size-workaround) can't be installed in this pyOCD version. For experts only: the Snap may hang on large reads |
 
 Exit code: `0` = success, `1` = error or aborted, `2` = bad command-line arguments, `130` = Ctrl-C.
 
@@ -193,7 +247,7 @@ python erase-chip_program-bootloader_set-bootprot.py --copy-uf2
 ### The Snap's two firmwares
 The Snap runs one of two application firmwares, and the tools can't share them:
 
-| Firmware | Used by | `pyocd list` |
+| Firmware | Used by | `python -m pyocd list` |
 | --- | --- | --- |
 | MPLAB (Microchip protocol) | MPLAB for VS Code, MPLAB X, MPLAB IPE | not listed |
 | CMSIS-DAP v2 | pyOCD, and so scripts 1 and 2 | `Snap CMSIS-DAP` |
@@ -204,8 +258,8 @@ never reflashed. Each switch takes about 20-25 s, so scripts 1 and 2 take up to 
 than the chip work alone. Don't unplug the Snap during a switch.
 
 Ctrl-C is the one case where the Snap is **not** switched back: a second Ctrl-C during the
-switch could leave it half-programmed. The script prints the command to run instead:
-`pycmsisdapswitcher --fwtype mplab`.
+switch could leave it half-programmed. The script prints the command to run instead, with the
+full path to `.venv`'s Python: `python -m pycmsisdapswitcher --fwtype mplab`.
 
 With `--copy-uf2` the Snap is switched back only after CircuitPython has been copied and
 confirmed running, so it isn't reflashed while the board's bootloader is waiting for the file.
@@ -251,6 +305,15 @@ responding until it is unplugged. The Snap reports a 512-byte packet size, and t
 packets instead, which avoids it. This only affects the scripts while they run, not your pyOCD
 install.
 
+The workaround patches pyOCD internals, which is why `requirements.txt` limits pyOCD to the
+tested `0.44.x` series. If the patch can't be installed, for example with an untested pyOCD,
+scripts 1 and 2 **stop before touching the Snap or the board**, explain why, and tell you to run
+the installer. They also check, right after connecting, that pyOCD really read the packet size
+through the patch. `--allow-unpatched-pyocd` overrides both checks.
+
+To try a newer pyOCD, raise the limit in `requirements.txt`, run the installer, and test reads
+of 1 KB or more on hardware before relying on it.
+
 **The plain `pyocd` command line does not have this workaround**, so large `pyocd savemem` /
 `pyocd flash` operations with the Snap may fail the same way.
 
@@ -258,8 +321,10 @@ install.
 `bootloader_backup.userpage.bin` holds the User Page as it was before script 1 changed it.
 Don't use `pyocd flash` to write it back: that uses the `USER_ROW.FLM` algorithm described
 above, which can't set bits back to 1. Use the scripts' own routine instead. It talks to pyOCD
-directly, so first put the Snap on CMSIS-DAP firmware (`pycmsisdapswitcher --target snap`), and
-afterwards back on MPLAB firmware (`pycmsisdapswitcher --fwtype mplab`):
+directly, so first put the Snap on CMSIS-DAP firmware (`python -m pycmsisdapswitcher --target snap`),
+and afterwards back on MPLAB firmware (`python -m pycmsisdapswitcher --fwtype mplab`). Here
+`python` must be `.venv`'s Python (`.venv\Scripts\python` on Windows, `.venv/bin/python` on
+macOS/Linux):
 ```bash
 python -c "import argparse,same51_nvm as n; n.configure_logging(0); s=n.open_session(argparse.Namespace(probe=None,frequency='1M')); s.open(); n.write_user_page(s, open('bootloader_backup.userpage.bin','rb').read()); s.target.reset(); s.close()"
 ```
@@ -271,12 +336,17 @@ Run it from this folder. Never write a User Page image that wasn't read from thi
 
 | Message | Cause / fix |
 |---|---|
-| `no MPLAB Snap found on USB` | The Snap isn't connected, or it's in AVR mode (see Requirements) |
+| `the tools are not installed yet (no '.venv' folder)` | Run `.\install_pykit_tools.bat` (Windows) or `./install_pykit_tools.sh` (macOS/Linux) once |
+| `<package> <version> is installed; these scripts need ...` / `... is not installed` | `.venv` has the wrong version. Run the installer again; if that doesn't help, run it with `--clean` |
+| `Python 3.x is running ...; these scripts need Python 3.10 or newer` | `.venv` was built with an old Python. Run the installer with `--clean` |
+| `the MPLAB Snap packet-size workaround could not be installed` | An untested pyOCD version is in `.venv`. Run the installer again (see [MPLAB Snap packet-size workaround](#mplab-snap-packet-size-workaround)) |
+| `Python 3.12 was installed but cannot be found yet` (Windows installer) | Open a new command prompt and run `.\install_pykit_tools.bat` again |
+| `no MPLAB Snap found on USB` | The Snap isn't connected, or it's in AVR mode (see [Other requirements](#other-requirements)) |
 | `N MPLAB Snaps are connected` | Unplug all Snaps but one |
-| `the Snap is in its bootloader (recovery) mode` | Run `pycmsisdapswitcher --action recover --target snap` |
+| `the Snap is in its bootloader (recovery) mode` | Run `python -m pycmsisdapswitcher --action recover --target snap` (with `.venv`'s Python; the error message shows the full command) |
 | `switching the Snap to ... firmware failed` | Usually no internet on the first switch (firmware not cached yet), or a USB glitch. Replug the Snap and run again |
-| `the target operations above succeeded, but ...` | The chip work is done; only the switch back failed. Run `pycmsisdapswitcher --fwtype mplab` |
-| `no debug probe found` | With `--no-snap-switch`: the Snap doesn't have CMSIS-DAP firmware (check with `pyocd list`) |
+| `the target operations above succeeded, but ...` | The chip work is done; only the switch back failed. Run the `python -m pycmsisdapswitcher --fwtype mplab` command shown in the message |
+| `no debug probe found` | With `--no-snap-switch`: the Snap doesn't have CMSIS-DAP firmware (check with `.venv`'s `python -m pyocd list`) |
 | `more than one debug probe is connected` | Add `--probe <UID>` |
 | `SWD/JTAG communication failure (No ACK)` | Target not powered, SWD cable not connected or wired wrongly, or a terminal is open on the Snap's COM port. Try `-f 500k` |
 | `ERROR (unexpected) ... USB / debug-probe communication failure` | Unplug and replug the Snap's USB cable, then run the script again |
