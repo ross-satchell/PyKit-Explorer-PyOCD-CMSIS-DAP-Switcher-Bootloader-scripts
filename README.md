@@ -195,16 +195,14 @@ starts by itself when there's no application in flash, for example right after s
 
 ### The UF2 in `firmware/`
 
-`firmware/firmware.uf2` is a copy of `C:\CircuitPython_Bootloader_Builds\10-27-25\firmware.uf2`,
-which is byte-identical to Adafruit's
-`adafruit-circuitpython-microchip_curiosity_circuitpython-en_US-20251027-main-PR10287-706c4b2.uf2`:
+`firmware/firmware.uf2` is this CircuitPython build:
 
 | | |
 |---|---|
-| Version line | `Adafruit CircuitPython 10.1.0-alpha.0-2-g706c4b2abf on 2025-10-27; Microchip Curiosity CircuitPython with same51j20` |
+| Version line | `Adafruit CircuitPython 10.3.2 on 2026-11-11; Microchip Curiosity CircuitPython with same51j20` |
 | Board build | `microchip_curiosity_circuitpython` |
-| Size / range | 1,067,520 bytes, 2085 blocks, `0x00004000`-`0x000864FF` |
-| SHA-256 | `4dc55ccc47731bc52410c3b399caabb6ea68ba2288c6b6d5e7636ee18ffbc956` |
+| Size / range | 1,094,656 bytes, 2138 blocks, `0x00004000`-`0x000899FF` |
+| SHA-256 | `4ea5a3b5baf30aaa45fd0a1ab72492013753df0b6ee890c74265e9737911f9fb` |
 
 To use a different build, replace `firmware/firmware.uf2` with it (keeping that name) and update
 this table. The tool reads the expected version from the file, so no code changes are needed.
