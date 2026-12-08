@@ -7,9 +7,18 @@ The scripts wrap their pyOCD work in cmsis_dap_firmware(): the Snap is switched 
 before the target is touched and back to MPLAB firmware afterwards (also after an error or a
 "no" at the confirmation prompt), so it is always left ready for the MPLAB tools.
 
-pycmsisdapswitcher does the switching. Firmware files come from its cache
-(~/cmsis_switcher_cache); a file that is not cached yet is downloaded from Microchip's pack
-server once and cached from then on.
+pycmsisdapswitcher does the switching. Where the firmware files come from:
+
+  MPLAB firmware        from the newest Snap tool pack MPLAB has installed
+                        (~/.mchp_packs/Microchip/Snap_TP/<version>/firmware/snap_app.hex), so the
+                        Snap gets exactly the version MPLAB expects. pycmsisdapswitcher's own copy
+                        can be older (e.g. 02.04.82 when MPLAB wanted 02.04.87); MPLAB then failed
+                        with "Transmission on endpoint 2 failed" until the Snap was replugged.
+                        Without an installed pack, pycmsisdapswitcher's copy is used (below).
+  CMSIS-DAP firmware    from pycmsisdapswitcher's cache (~/cmsis_switcher_cache); a file that is
+                        not cached yet is downloaded from Microchip's pack server once and cached
+                        from then on. This is the build the Snap packet-size workaround was tested
+                        with, so it is not taken from the (possibly newer) MPLAB pack.
 
 Written against pycmsisdapswitcher 2.0.2.19 (public switch() function plus its target table).
 """
@@ -21,7 +30,8 @@ import contextlib
 import logging
 import sys
 import time
-from typing import Iterator, List
+from pathlib import Path
+from typing import Iterator, List, Optional, Tuple
 
 from same51_nvm import ScriptError, info, step
 
@@ -37,6 +47,27 @@ PYOCD_PROBE_TIMEOUT_S = 15.0    # then, for CMSIS-DAP, wait for pyOCD to list it
 # the PC may have an old pycmsisdapswitcher installed.
 SWITCHER_CMD = f'"{sys.executable}" -m pycmsisdapswitcher'
 MANUAL_FIX = f"{SWITCHER_CMD} --fwtype mplab"
+
+# MPLAB for VS Code and MPLAB X download Snap tool packs here (one folder per pack version).
+MPLAB_SNAP_PACKS_DIR = Path.home() / ".mchp_packs" / "Microchip" / "Snap_TP"
+
+
+def mplab_pack_firmware(packs_dir: Path = MPLAB_SNAP_PACKS_DIR) -> Optional[Tuple[str, Path]]:
+    """(pack version, path) of the MPLAB firmware in the newest installed Snap pack, or None."""
+    best = None
+    try:
+        folders = list(packs_dir.iterdir())
+    except OSError:
+        return None
+    for folder in folders:
+        hex_path = folder / "firmware" / "snap_app.hex"
+        try:
+            version = tuple(int(part) for part in folder.name.split("."))
+        except ValueError:
+            continue  # not a version folder
+        if hex_path.is_file() and (best is None or version > best[0]):
+            best = (version, folder.name, hex_path)
+    return None if best is None else (best[1], best[2])
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -132,26 +163,40 @@ def switch_to(fw: str) -> None:
 
     info(f"Snap is running {_LABEL[current]} firmware; switching to {_LABEL[fw]}. "
          "Do not unplug the Snap.")
+    pack = mplab_pack_firmware() if fw == MPLAB else None
     try:
-        try:
-            # The cache is checked before anything is written to the Snap. A cache miss is
-            # handled below, so hide pycmsisdapswitcher's "not found in cache" error line.
-            cache_log = logging.getLogger("pycmsisdapswitcher.cache_manager")
-            old_level = cache_log.level
-            cache_log.setLevel(logging.CRITICAL)
-            try:
-                switcher_main.switch(fw_source="cache", fw_type=fw)
-            finally:
-                cache_log.setLevel(old_level)
-        except errors.CacheAccessError:
-            info(f"{_LABEL[fw]} firmware not cached yet; downloading it from Microchip's pack "
-                 "server (needs internet, first time only)")
-            switcher_main.switch(fw_source="server", fw_type=fw)
+        if pack:
+            info(f"using the MPLAB firmware from MPLAB's Snap tool pack {pack[0]} "
+                 "(the version MPLAB expects)")
+            switcher_main.switch(fw_source=str(pack[1]), fw_type=fw)
+        else:
+            if fw == MPLAB:
+                info(f"no MPLAB Snap tool pack found in {MPLAB_SNAP_PACKS_DIR}; using "
+                     "pycmsisdapswitcher's copy (MPLAB may update the Snap firmware on first use)")
+            _switch_from_cache_or_server(switcher_main, errors, fw)
     except errors.PyCmsisDapSwitcherError as e:
         raise ScriptError(f"switching the Snap to {_LABEL[fw]} firmware failed: {e}") from None
 
     _wait_for(fw)
     info(f"Snap now running {_LABEL[fw]} firmware")
+
+
+def _switch_from_cache_or_server(switcher_main, errors, fw: str) -> None:
+    """Switch using pycmsisdapswitcher's cached file, downloading it the first time."""
+    try:
+        # The cache is checked before anything is written to the Snap. A cache miss is
+        # handled below, so hide pycmsisdapswitcher's "not found in cache" error line.
+        cache_log = logging.getLogger("pycmsisdapswitcher.cache_manager")
+        old_level = cache_log.level
+        cache_log.setLevel(logging.CRITICAL)
+        try:
+            switcher_main.switch(fw_source="cache", fw_type=fw)
+        finally:
+            cache_log.setLevel(old_level)
+    except errors.CacheAccessError:
+        info(f"{_LABEL[fw]} firmware not cached yet; downloading it from Microchip's pack "
+             "server (needs internet, first time only)")
+        switcher_main.switch(fw_source="server", fw_type=fw)
 
 
 @contextlib.contextmanager

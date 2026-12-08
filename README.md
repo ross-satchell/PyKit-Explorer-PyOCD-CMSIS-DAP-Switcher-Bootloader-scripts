@@ -97,7 +97,8 @@ messages like these. You can ignore them:
 
 1. **An MPLAB Snap** on either its MPLAB or its CMSIS-DAP v2 firmware. No manual switching is needed.
    - **Other programmers:** the same job can be done with other SWD programmers (e.g. Atmel-ICE, PICkit 5, PICkit Basic), but only the Snap is supported. Wiring, firmware and any changes needed are up to you.
-   - **Internet, first switch only:** each firmware is downloaded from Microchip's pack server the first time it's needed and cached in `~/cmsis_switcher_cache`. After that the scripts work offline.
+   - **Which firmware goes back on the Snap:** when switching back, the scripts install the MPLAB firmware from the newest Snap tool pack that MPLAB has installed (`~/.mchp_packs/Microchip/Snap_TP/<version>/firmware/snap_app.hex`). That is exactly the version MPLAB for VS Code expects, so it doesn't have to update the Snap. pycmsisdapswitcher's own copy can be older, and MPLAB then failed with *"Transmission on endpoint 2 failed"*.
+   - **Internet, first switch only:** the CMSIS-DAP firmware (and, if no MPLAB Snap pack is installed, the MPLAB firmware) is downloaded from Microchip's pack server the first time it's needed and cached in `~/cmsis_switcher_cache`. After that the scripts work offline.
    - **AVR mode:** if the Snap was switched to AVR mode by Microchip Studio, the scripts report *"no MPLAB Snap found on USB"*. Connect to the Snap once in MPLAB X (this reinstalls the MPLAB firmware), or use `python -m pycmsisdapswitcher --action recover --target snap --showhowto`.
 2. **Wiring**: Snap SWD pins to the target's SWD header (SWDIO = PA31, SWCLK = PA30, plus RESET,
    GND and VTG), and **the target board powered**. The Snap does not power the target.
@@ -352,6 +353,7 @@ Run it from this folder. Never write a User Page image that wasn't read from thi
 | `the Snap is in its bootloader (recovery) mode` | Run `python -m pycmsisdapswitcher --action recover --target snap` (with `.venv`'s Python; the error message shows the full command) |
 | `switching the Snap to ... firmware failed` | Usually no internet on the first switch (firmware not cached yet), or a USB glitch. Replug the Snap and run again |
 | `the target operations above succeeded, but ...` | The chip work is done; only the switch back failed. Run the `python -m pycmsisdapswitcher --fwtype mplab` command shown in the message |
+| MPLAB for VS Code after a script: `Transmission on endpoint 2 failed (err = -10121)` / `Connection Failed` | The Snap has a different MPLAB firmware version from the one MPLAB expects (e.g. MPLAB installed a newer Snap pack after the script ran). Unplug and replug the Snap's USB cable, then program again: MPLAB updates the Snap's firmware itself |
 | `no debug probe found` | With `--no-snap-switch`: the Snap doesn't have CMSIS-DAP firmware (check with `.venv`'s `python -m pyocd list`) |
 | `more than one debug probe is connected` | Add `--probe <UID>` |
 | `SWD/JTAG communication failure (No ACK)` | Target not powered, SWD cable not connected or wired wrongly, or a terminal is open on the Snap's COM port. Try `-f 500k` |
