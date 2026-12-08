@@ -66,6 +66,11 @@ if not defined PY (
 :have_python
 %PY% -c "import sys; print('    using Python', sys.version.split()[0], 'at', sys.executable)"
 
+rem Windows can't create files with paths of 260+ characters (unless long paths are enabled), and
+rem pyOCD puts files ~130 characters deep inside .venv. Stop now, not half-way through pip.
+%PY% env_check.py --path-check
+if errorlevel 1 exit /b 1
+
 rem --- 2. Virtual environment ------------------------------------------------------------------
 echo.
 echo ==^> Virtual environment .venv
@@ -103,7 +108,7 @@ if errorlevel 1 (
 )
 "%VPY%" -m pip install --disable-pip-version-check --upgrade -r requirements.txt
 if errorlevel 1 (
-    set "FAIL_MSG=installing requirements.txt failed - check the internet connection and the messages above"
+    set "FAIL_MSG=installing requirements.txt failed - see the messages above. Usual causes: no internet connection, or - if it says 'No such file or directory' - a project folder path that is too long. Move the folder to e.g. C:\PyKit and run .\install_pykit_tools.bat --clean there"
     goto fail
 )
 

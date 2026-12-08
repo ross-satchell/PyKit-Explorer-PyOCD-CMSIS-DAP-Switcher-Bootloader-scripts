@@ -168,11 +168,24 @@ Tick these off before you start:
 - [ ] An **internet connection** (needed for setup, and the first time you use the Snap on this computer)
 - [ ] A **PyKit Explorer board**
 - [ ] An [**MPLAB Snap** programmer](https://www.microchip.com/en-us/development-tool/pg164100)
+  (or another programmer: see [Using a different programmer](#using-a-different-programmer) below)
 - [ ] A [**Debugger Adapter** Board](https://www.microchip.com/en-us/development-tool/ac102015) to connect between the Snap programmer and the PyKit Explorer's **J10** programming header
 - [ ] A **USB cable for the Snap** (micro-USB)
 - [ ] A **USB-C cable for the PyKit Explorer board**. It must be a **data** cable, not a charge-only cable. If
   you're unsure, use the one that came with the board
 - [ ] About **20 minutes** for the first-time setup
+
+### Using a different programmer
+
+The same job can be done with other suitable programmers, such as an **Atmel-ICE**,
+**PICkit 5** or **PICkit Basic**. However, **this guide and these tools only cover the MPLAB
+Snap.** Other programmers aren't supported, and you'll need to work out the details yourself
+from that programmer's own documentation. For example: how to wire it to the board's **J10**
+header, and which firmware it needs to run.
+
+The tools look for a Snap when they start. If they can't find one, they stop with
+`no MPLAB Snap found on USB` before anything on the board is changed. If you're new to this,
+use the Snap.
 
 ---
 
@@ -184,15 +197,33 @@ You only do this once on each computer.
    **https://github.com/ross-satchell/PyKit-Explorer-PyOCD-CMSIS-DAP-Switcher-Bootloader-scripts**
 2. Click the green **`<> Code`** button, then click **Download ZIP**.
 3. Open your **Downloads** folder. Find the ZIP file you just downloaded.
-4. **Right-click** the ZIP file and choose **Extract All...**, then click **Extract**.
-   (On a Mac, just double-click the ZIP file.)
-5. A new folder appears. Move it somewhere easy to find, for example your **Documents** folder.
+4. **Windows:** extract the ZIP file to **`C:\PyKit`**:
+   1. **Right-click** the ZIP file and choose **Extract All...**
+   2. A window opens with a box labelled *"Files will be extracted to this folder"*. Click in
+      that box, delete everything in it, and type `C:\PyKit`
+   3. Click **Extract**.
+
+   **Mac:** double-click the ZIP file, then move the new folder somewhere easy to find, for
+   example your **Documents** folder.
+
+   **Linux:** extract it to a folder in your home folder.
+
+> **⚠ Windows: use a short folder like `C:\PyKit`. Don't leave it in Downloads or Documents.**
+> Windows can't handle file paths longer than 260 characters, and the installer creates some
+> files with very long paths deep inside the folder. If the folder's own path is too long, the
+> installer stops with *"the project folder's path is too long for Windows"*. Also avoid
+> **OneDrive** folders: they make the path longer and try to sync thousands of files.
+>
+> If Windows won't let you create `C:\PyKit` (some school or work computers don't allow it),
+> use `C:\Users\your_name\PyKit` instead, where `your_name` is your Windows user name.
 
 > **Important:** don't run the tools from inside the ZIP file without extracting it, and don't
 > move single files out of the folder. All the files must stay together in the same folder.
 
-From now on, this guide calls that folder **"the project folder"**. Inside it you should see
-files like `install_pykit_tools.bat`, `README.md` and a folder called `firmware`.
+Inside `C:\PyKit` you'll find one folder, called
+`PyKit-Explorer-PyOCD-CMSIS-DAP-Switcher-Bootloader-scripts-master`. **That** is the folder this
+guide calls **"the project folder"**. Inside it you should see files like
+`install_pykit_tools.bat`, `README.md` and a folder called `firmware`.
 
 ---
 
@@ -211,7 +242,7 @@ You'll do this step again every time you come back to use the tools.
    The last line ends with the folder's name and a `>`, for example:
 
    ```
-   C:\Users\student_name\Documents\PyKit-Explorer-PyOCD-CMSIS-DAP-Switcher-Bootloader-scripts-master>
+   C:\PyKit\PyKit-Explorer-PyOCD-CMSIS-DAP-Switcher-Bootloader-scripts-master>
    ```
 
    The blinking cursor after the `>` is where you type.
@@ -277,6 +308,8 @@ you what to do. The most common ones:
 | You see                                               | Do this                                                                         |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `Python 3.12 was installed but cannot be found yet` | Close the terminal, open a new one (step 6) and run the installer again         |
+| `the project folder's path is too long for Windows` | Move the project folder to `C:\PyKit` (see [step 5](#5-one-time-setup-get-the-files)), open a new terminal there (step 6), then run `.\install_pykit_tools.bat --clean` |
+| `No such file or directory` near the end of the installing step | Same as above: the folder's path is too long. Move it to `C:\PyKit` and run `.\install_pykit_tools.bat --clean` there |
 | Anything about the **internet connection**      | Check you're online, then run the installer again                               |
 | `The installation check failed`                     | Run it again with `--clean` at the end: `.\install_pykit_tools.bat --clean` |
 

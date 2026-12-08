@@ -65,6 +65,13 @@ What it does:
 
 The installer needs internet access, and running it again is safe.
 
+**Windows: keep the project folder's path short** (120 characters at most), e.g. `C:\PyKit\...`.
+Some files pip puts in `.venv` are about 130 characters below the project folder, and Windows
+refuses paths of 260 characters or more unless long paths are enabled. The default "Extract
+All" location (`Downloads\<zip name>\<zip name>`) is too long for this repo's ZIP. Without the
+check, pip fails half-way with `[Errno 2] No such file or directory`. So the installer checks
+the path first and stops with *"the project folder's path is too long for Windows"*.
+
 **The scripts use `.venv` automatically.** Keep starting them with `python <script>.py`. Scripts 1
 and 2 restart themselves with `.venv`'s Python. If `.venv` doesn't exist yet, they stop and tell
 you to run the installer. At start-up they also check the Python, pyOCD and pycmsisdapswitcher
@@ -89,6 +96,7 @@ messages like these. You can ignore them:
 ### Other requirements
 
 1. **An MPLAB Snap** on either its MPLAB or its CMSIS-DAP v2 firmware. No manual switching is needed.
+   - **Other programmers:** the same job can be done with other SWD programmers (e.g. Atmel-ICE, PICkit 5, PICkit Basic), but only the Snap is supported. Wiring, firmware and any changes needed are up to you.
    - **Internet, first switch only:** each firmware is downloaded from Microchip's pack server the first time it's needed and cached in `~/cmsis_switcher_cache`. After that the scripts work offline.
    - **AVR mode:** if the Snap was switched to AVR mode by Microchip Studio, the scripts report *"no MPLAB Snap found on USB"*. Connect to the Snap once in MPLAB X (this reinstalls the MPLAB firmware), or use `python -m pycmsisdapswitcher --action recover --target snap --showhowto`.
 2. **Wiring**: Snap SWD pins to the target's SWD header (SWDIO = PA31, SWCLK = PA30, plus RESET,

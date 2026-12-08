@@ -8,7 +8,8 @@ erase-chip_program-bootloader_set-bootprot.py, before anything that needs pyOCD:
                   2. Check Python >= 3.10 and that the installed pyOCD and pycmsisdapswitcher
                      versions match requirements.txt; stop with a precise message if not.
 
-Run directly (install_pykit_tools does this after installing):
+Run directly (install_pykit_tools does this):
+  python env_check.py --path-check   Windows: stop if this folder's path is too long for .venv
   python env_check.py --check        print versions, check them and the Snap pyOCD workaround
   python env_check.py --udev-rules   print Linux udev rules for the MPLAB Snap
 
@@ -164,6 +165,41 @@ def ensure_ready() -> None:
 # --------------------------------------------------------------------------------------------
 # Command-line use (install_pykit_tools)
 # --------------------------------------------------------------------------------------------
+# Windows refuses paths of 260 characters or more unless long paths are enabled. The deepest file
+# pip installs into .venv (a pyOCD __pycache__ file) is ~130 characters below the project folder
+# (".venv\Lib\site-packages\" + 103), so a longer folder path makes the install fail half-way with
+# "[Errno 2] No such file or directory". Keep some margin for future package versions.
+WINDOWS_MAX_PATH = 260
+MAX_PROJECT_PATH = 120
+
+
+def _windows_long_paths_enabled() -> bool:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SYSTEM\CurrentControlSet\Control\FileSystem") as key:
+            return winreg.QueryValueEx(key, "LongPathsEnabled")[0] == 1
+    except OSError:
+        return False
+
+
+def _path_check() -> int:
+    """Installer pre-check: is the project folder path short enough for .venv on Windows?"""
+    if os.name != "nt" or _windows_long_paths_enabled():
+        return 0
+    length = len(str(REPO_DIR))
+    if length <= MAX_PROJECT_PATH:
+        return 0
+    print("\nERROR: the project folder's path is too long for Windows ({} characters; the most "
+          "is {}):\n    {}\n"
+          "    Windows can't create files whose full path is {} characters or more, and some "
+          "files the\n    installer puts in .venv are about 130 characters deeper than this folder.\n"
+          "    Move the folder somewhere with a short path, for example  C:\\PyKit , then run\n"
+          "    .\\install_pykit_tools.bat --clean  from there."
+          .format(length, MAX_PROJECT_PATH, REPO_DIR, WINDOWS_MAX_PATH), file=sys.stderr)
+    return 1
+
+
 def _udev_rules() -> str:
     from pycmsisdapswitcher import targets_info  # installed in .venv by install_pykit_tools
     pids = targets_info.TARGETS_INFO["snap"].pids
@@ -204,5 +240,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--udev-rules"]:
         sys.stdout.write(_udev_rules())
         sys.exit(0)
-    print("usage: python env_check.py --check | --udev-rules", file=sys.stderr)
+    if sys.argv[1:] == ["--path-check"]:
+        sys.exit(_path_check())
+    print("usage: python env_check.py --check | --udev-rules | --path-check", file=sys.stderr)
     sys.exit(2)
