@@ -170,6 +170,14 @@ NVMCTRL_RUNLOCK = 0x41004018
 DSU_STATUSA = 0x41002001
 DSU_STATUSA_CRSTEXT = 0x02                 # CPU reset extension; write 1 to release the CPU
 
+DHCSR = 0xE000EDF0                         # Cortex-M debug halting control and status
+DHCSR_DBGKEY = 0xA05F0000
+DHCSR_C_DEBUGEN = 0x1
+DHCSR_C_HALT = 0x2
+DHCSR_S_HALT = 1 << 17
+DEMCR = 0xE000EDFC
+DEMCR_VC_CORERESET = 0x1                   # halt at the reset vector when the core leaves reset
+
 HALT_WAIT_S = 1.0                          # after a reset / halt request, wait this long to see HALTED
 
 DEFAULT_BOOTLOADER_FILE = "bootloader_backup.bin"
@@ -406,7 +414,12 @@ def write_user_page(session: Session, page: bytes) -> None:
     if len(page) != USER_PAGE_SIZE:
         raise ScriptError(f"internal error: user page image must be {USER_PAGE_SIZE} bytes")
     target = session.target
-    target.halt()
+    # A plain halt() does nothing while the DSU holds the CPU in reset, and a user page write
+    # done in that state stores zeros (seen on hardware: quad word 0 read back as all 0x00).
+    ensure_halted(session)
+    if not core_really_halted(target):
+        raise ScriptError("the core is not halted, so the fuses (user page) were NOT changed. "
+                          "Unplug the board's USB-C cable, plug it back in and run the script again.")
 
     ctrla = target.read16(NVMCTRL_CTRLA)
     target.write16(NVMCTRL_CTRLA, ctrla & ~NVMCTRL_CTRLA_WMODE_MASK)      # WMODE = MAN (manual)
@@ -434,7 +447,11 @@ def write_user_page(session: Session, page: bytes) -> None:
     diff = first_difference(page, readback)
     if diff is not None:
         raise ScriptError(f"user page verify FAILED at 0x{USER_PAGE_ADDR + diff:08X} "
-                          f"(wrote 0x{page[diff]:02X}, read 0x{readback[diff]:02X})")
+                          f"(wrote 0x{page[diff]:02X}, read 0x{readback[diff]:02X}).\n"
+                          "    The chip's fuses (user page) are now WRONG. Do NOT unplug the board or "
+                          "press RESET:\n    the wrong values take effect at the next reset. Keep the "
+                          "fuse backup (.userpage.bin) safe\n    and get help to write it back (README: "
+                          "'Restoring the original fuses by hand').")
     info("user page written and verified")
 
 
@@ -469,22 +486,38 @@ def _wait_halted(target, timeout_s: float = HALT_WAIT_S) -> bool:
         time.sleep(0.02)
 
 
-def ensure_halted(session: Session) -> None:
-    """Make sure the core is halted: pyOCD's flash algorithms only run on a halted core.
+def core_really_halted(target) -> bool:
+    """True if the core is halted and NOT held in reset by the DSU (read from the hardware)."""
+    if target.read8(DSU_STATUSA) & DSU_STATUSA_CRSTEXT:
+        return False
+    return bool(target.read32(DHCSR) & DHCSR_S_HALT)
 
-    On a SAM D5x/E5x the DSU can hold the CPU in reset after a reset ("CPU reset extension",
-    DSU.STATUSA.CRSTEXT); it is released here if set. pyOCD's reset_and_halt() has been seen to
-    time out with "state is RESET" once, on a blank chip, and could not be reproduced - this
-    makes the scripts recover from it, or stop cleanly before anything is erased.
+
+def ensure_halted(session: Session) -> None:
+    """Make sure the core is halted: pyOCD's flash algorithms only run on a halted core, and
+    NVMCTRL writes from the debugger (the user page) store zeros while the CPU is held in reset.
+
+    On a SAM D5x/E5x the DSU can hold the CPU in reset ("CPU reset extension",
+    DSU.STATUSA.CRSTEXT), e.g. right after pyOCD connects. pyOCD then reports the state as RESET
+    and its halt() has no effect. Here the halt request and a reset vector catch are set first,
+    then CRSTEXT is released, so the core stops at the reset vector without running any code.
     """
     target = session.target
-    if _wait_halted(target, 0):
+    if core_really_halted(target):
         return
     if target.read8(DSU_STATUSA) & DSU_STATUSA_CRSTEXT:
-        info("core held in reset by the DSU (CPU reset extension) - releasing it")
+        info("core held in reset by the DSU (CPU reset extension) - halting it at the reset vector")
+        demcr = target.read32(DEMCR)
+        target.write32(DEMCR, demcr | DEMCR_VC_CORERESET)
+        target.write32(DHCSR, DHCSR_DBGKEY | DHCSR_C_DEBUGEN | DHCSR_C_HALT)
         target.write8(DSU_STATUSA, DSU_STATUSA_CRSTEXT)
-    target.halt()
-    if not _wait_halted(target):
+        deadline = time.monotonic() + HALT_WAIT_S
+        while not core_really_halted(target) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        target.write32(DEMCR, demcr)
+    if not core_really_halted(target):
+        target.halt()
+    if not _wait_halted(target) or not core_really_halted(target):
         raise ScriptError(f"the core did not halt (state: {target.get_state().name}). Nothing was "
                           "erased or programmed in this step. Unplug the board's USB-C cable to "
                           "power-cycle it, plug it back in and run the script again.")
