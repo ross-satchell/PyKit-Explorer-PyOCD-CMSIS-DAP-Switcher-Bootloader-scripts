@@ -60,10 +60,10 @@ follow the guide. If you just want to get started, skip ahead to [section 3](#3-
 The chip's program memory (called **flash**) is 1 MB. As the board comes from the factory, it is
 split into two parts:
 
-| Address range | Size | What's there |
-| --- | --- | --- |
-| `0x00000000` - `0x00003FFF` | 16 KB | The **bootloader** (protected by **BOOTPROT**) |
-| `0x00004000` - `0x000FFFFF` | 1 MB minus 16 KB | **CircuitPython** (or any other program) |
+| Address range                   | Size             | What's there                                               |
+| ------------------------------- | ---------------- | ---------------------------------------------------------- |
+| `0x00000000` - `0x00003FFF` | 16 KB            | The **bootloader** (protected by **BOOTPROT**) |
+| `0x00004000` - `0x000FFFFF` | 1 MB minus 16 KB | **CircuitPython** (or any other program)             |
 
 An **address** is a number that says where something is in memory. Numbers starting with `0x`
 are written in **hexadecimal** (base 16), the usual way of writing addresses.
@@ -149,10 +149,10 @@ You don't need to memorise these. Come back here if a word confuses you.
 
 The Snap can run one of two firmwares. Only one can be on it at a time:
 
-| Snap firmware                | Who needs it                                            |
-| ---------------------------- | ------------------------------------------------------- |
+| Snap firmware                | Who needs it                                                |
+| ---------------------------- | ----------------------------------------------------------- |
 | **MPLAB firmware**     | MPLAB X and MPLAB for VS Code (for writing your C/C++ code) |
-| **CMSIS-DAP firmware** | These tools                                             |
+| **CMSIS-DAP firmware** | These tools                                                 |
 
 **You don't have to do anything about this.** The tools check which firmware your Snap has,
 change it if needed, and change it back to MPLAB firmware when they finish. Each change takes
@@ -166,7 +166,7 @@ Tick these off before you start:
 
 - [ ] A computer running **Windows 10 or 11** (macOS and Linux also work; see the notes in each step)
 - [ ] An **internet connection** (needed for setup, and the first time you use the Snap on this computer)
-- [ ] A **PyKit Explorer board**
+- [ ] A **PyKit Explorer board** (EV34F34A)
 - [ ] An [**MPLAB Snap** programmer](https://www.microchip.com/en-us/development-tool/pg164100)
   (or another programmer: see [Using a different programmer](#using-a-different-programmer) below)
 - [ ] A [**Debugger Adapter** Board](https://www.microchip.com/en-us/development-tool/ac102015) to connect between the Snap programmer and the PyKit Explorer's **J10** programming header
@@ -194,10 +194,11 @@ use the Snap.
 You only do this once on each computer.
 
 1. Open this web page in your browser:
-   **https://github.com/ross-satchell/PyKit-Explorer-PyOCD-CMSIS-DAP-Switcher-Bootloader-scripts**
+   **https://github.com/MicrochipTech/PyKit-Explorer-Snap-PyOCD-CMSIS-DAP-Bootloader-Switching-Tool**
 2. Click the green **`<> Code`** button, then click **Download ZIP**.
 3. Open your **Downloads** folder. Find the ZIP file you just downloaded.
 4. **Windows:** extract the ZIP file to **`C:\PyKit`**:
+
    1. **Right-click** the ZIP file and choose **Extract All...**
    2. A window opens with a box labelled *"Files will be extracted to this folder"*. Click in
       that box, delete everything in it, and type `C:\PyKit`
@@ -221,7 +222,7 @@ You only do this once on each computer.
 > move single files out of the folder. All the files must stay together in the same folder.
 
 Inside `C:\PyKit` you'll find one folder, called
-`PyKit-Explorer-PyOCD-CMSIS-DAP-Switcher-Bootloader-scripts-master`. **That** is the folder this
+`PyKit-Explorer-Snap-PyOCD-CMSIS-DAP-Bootloader-Switching-Tool-main`. **That** is the folder this
 guide calls **"the project folder"**. Inside it you should see files like
 `install_pykit_tools.bat`, `README.md` and a folder called `firmware`.
 
@@ -242,7 +243,7 @@ You'll do this step again every time you come back to use the tools.
    The last line ends with the folder's name and a `>`, for example:
 
    ```
-   C:\PyKit\PyKit-Explorer-PyOCD-CMSIS-DAP-Switcher-Bootloader-scripts-master>
+   C:\PyKit\PyKit-Explorer-Snap-PyOCD-CMSIS-DAP-Bootloader-Switching-Tool-main>
    ```
 
    The blinking cursor after the `>` is where you type.
@@ -305,13 +306,13 @@ doesn't need administrator rights on Windows.
 **If it didn't work**, the last lines start with `ERROR:`. Read the message; it usually tells
 you what to do. The most common ones:
 
-| You see                                               | Do this                                                                         |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `Python 3.12 was installed but cannot be found yet` | Close the terminal, open a new one (step 6) and run the installer again         |
-| `the project folder's path is too long for Windows` | Move the project folder to `C:\PyKit` (see [step 5](#5-one-time-setup-get-the-files)), open a new terminal there (step 6), then run `.\install_pykit_tools.bat --clean` |
-| `No such file or directory` near the end of the installing step | Same as above: the folder's path is too long. Move it to `C:\PyKit` and run `.\install_pykit_tools.bat --clean` there |
-| Anything about the **internet connection**      | Check you're online, then run the installer again                               |
-| `The installation check failed`                     | Run it again with `--clean` at the end: `.\install_pykit_tools.bat --clean` |
+| You see                                                           | Do this                                                                                                                                                                    |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Python 3.12 was installed but cannot be found yet`             | Close the terminal, open a new one (step 6) and run the installer again                                                                                                    |
+| `the project folder's path is too long for Windows`             | Move the project folder to `C:\PyKit` (see [step 5](#5-one-time-setup-get-the-files)), open a new terminal there (step 6), then run `.\install_pykit_tools.bat --clean` |
+| `No such file or directory` near the end of the installing step | Same as above: the folder's path is too long. Move it to `C:\PyKit` and run `.\install_pykit_tools.bat --clean` there                                                  |
+| Anything about the **internet connection**                  | Check you're online, then run the installer again                                                                                                                          |
+| `The installation check failed`                                 | Run it again with `--clean` at the end: `.\install_pykit_tools.bat --clean`                                                                                            |
 
 Running the installer again is always safe.
 
@@ -523,7 +524,7 @@ If the bootloader is fine but CircuitPython is broken or missing, you don't need
 | `switching the Snap to ... firmware failed`                                | Usually no internet the first time, or a USB hiccup                        | Check the internet, unplug and replug the Snap, run again                                                                                                                                                     |
 | `SWD/JTAG communication failure (No ACK)`                                  | The Snap can't talk to the chip                                            | The board isn't powered (check its USB-C), the wiring is wrong, or a serial terminal is open. Fix and run again                                                                                               |
 | `already exists. Use --force to overwrite it` (Task A)                     | You already have backup files in the folder                                | **Stop and think.** If they are from *this* board and you just want to wipe again, the board is probably already wiped. Ask your instructor before using `--force`, because it replaces your backup |
-| `the bootloader area does not look like a valid bootloader` (Task A)       | The chip is already blank (probably already wiped)                         | Nothing was changed. You can already program it in C/C++                                                                                                                                                         |
+| `the bootloader area does not look like a valid bootloader` (Task A)       | The chip is already blank (probably already wiped)                         | Nothing was changed. You can already program it in C/C++                                                                                                                                                      |
 | `bootloader file 'bootloader_backup.bin' not found` (Task B)               | The backup file isn't in the project folder                                | Put your saved `bootloader_backup.bin` back in the project folder. If you lost it, ask your instructor for a copy                                                                                           |
 | `no PYKITBOOT drive ... found`                                             | The board's bootloader isn't showing its drive                             | Check the board's USB-C is plugged into the **computer**. Double-tap RESET and try again                                                                                                                |
 | `timed out ... waiting for a new CIRCUITPY drive`                          | CircuitPython took too long to start                                       | Unplug the board's USB-C, plug it back in, and check whether CIRCUITPY appears                                                                                                                                |

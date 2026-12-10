@@ -10,3 +10,12 @@ __pycache__/
 
 # Older backups kept by hand
 old_backups/
+
+# Getting Started docx files
+*.docx
+
+# Editor settings
+.vscode/
+
+# Local distribution zip
+PyKit_CMSIS_DAP_Switcher.zip
